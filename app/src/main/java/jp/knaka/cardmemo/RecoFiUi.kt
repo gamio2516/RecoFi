@@ -312,6 +312,10 @@ internal fun CardMemoApp(vm: MainViewModel = viewModel()) {
     val supportsAnnual = !calendarMode
     LaunchedEffect(month) { ensure(month) }
     val monthRows = remember(all,recurringExpenses,month){analysisTransactionsForMonth(all,recurringExpenses,month)}
+    var excludeFixed by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val calendarRows = remember(monthRows, excludeFixed) {
+        if (excludeFixed) monthRows.filter { it.recurringId == null } else monthRows
+    }
     val analysisRows = remember(all,recurringExpenses,month,annual,supportsAnnual,fixedOnly) {
         val rows=if(annual&&supportsAnnual)analysisTransactionsForYear(all,recurringExpenses,month.year)else analysisTransactionsForMonth(all,recurringExpenses,month)
         if(fixedOnly)rows.filter{it.recurringId!=null}else rows
@@ -328,7 +332,11 @@ internal fun CardMemoApp(vm: MainViewModel = viewModel()) {
         if (annual && supportsAnnual) YearHeader(month.year, { month = month.minusYears(1) }, { month = month.plusYears(1) }) else MonthHeader(month, { month = month.minusMonths(1) }, { month = month.plusMonths(1) })
         Text(when { fixedOnly -> if(annual) "${month.year}年の固定費分析" else "固定費の分析"; merchantMode -> if (annual) "${month.year}年の取引先分析" else "取引先を軸にした分析"; calendarMode -> "支出カレンダー"; annual -> "${month.year}年のカテゴリ別支出"; else -> "カテゴリ別支出" }, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = DeepNavy)
         if (calendarMode) {
-            SpendingCalendar(month, monthRows) { detailDate = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !excludeFixed, onClick = { excludeFixed = false }, label = { Text("すべての支出") })
+                FilterChip(selected = excludeFixed, onClick = { excludeFixed = true }, label = { Text("固定費を除く") })
+            }
+            SpendingCalendar(month, calendarRows) { detailDate = it }
         } else if (merchantMode) {
             MerchantAnalysis(analysisRows, previousRows, annual) { detailMerchant = it }
         } else {
@@ -344,7 +352,7 @@ internal fun CardMemoApp(vm: MainViewModel = viewModel()) {
     }
     if(editAnalysisTransaction==null&&detailTrendMonth==null)detailCategory?.let { category -> val rows = analysisRows.filter { it.category == category }; TransactionDetailDialog(if(annual)"$category の月次推移" else "$category の明細", rows, { detailCategory = null }, if (annual) month.year else null, { selected -> detailTrendRows = rows.forMonth(selected); detailTrendMonth = selected }, { editAnalysisTransaction=it }, if(annual)"‹ 分析に戻る" else "閉じる") }
     if(editAnalysisTransaction==null&&detailTrendMonth==null)detailMerchant?.let { normalized -> val otherKeys=merchantKeysOutsideTop(analysisRows,50);val rows = if(normalized==OTHER_MERCHANT_KEY)analysisRows.filter{normalizeForLearning(it.merchant) in otherKeys}else analysisRows.filter { normalizeForLearning(it.merchant) == normalized }; TransactionDetailDialog(if(normalized==OTHER_MERCHANT_KEY)"その他の取引先${if(annual)"の月次推移" else ""}" else if (annual) "${rows.firstOrNull()?.merchant.orEmpty()} の月次推移" else "取引先別の明細", rows, { detailMerchant = null }, if (annual) month.year else null, { selected -> detailTrendRows = rows.forMonth(selected); detailTrendMonth = selected }, { editAnalysisTransaction=it }, if(annual)"‹ 分析に戻る" else "閉じる") }
-    if(editAnalysisTransaction==null)detailDate?.let { date -> TransactionDetailDialog("${date.monthValue}月${date.dayOfMonth}日の明細", monthRows.filter { Instant.ofEpochMilli(it.usedAt).atZone(ZoneId.systemDefault()).toLocalDate() == date }, { detailDate = null }, editTransaction={editAnalysisTransaction=it}) }
+    if(editAnalysisTransaction==null)detailDate?.let { date -> TransactionDetailDialog("${date.monthValue}月${date.dayOfMonth}日の明細", calendarRows.filter { Instant.ofEpochMilli(it.usedAt).atZone(ZoneId.systemDefault()).toLocalDate() == date }, { detailDate = null }, editTransaction={editAnalysisTransaction=it}) }
     if(editAnalysisTransaction==null)detailTrendMonth?.let { selected -> TransactionDetailDialog("${selected.year}年${selected.monthValue}月の明細", detailTrendRows ?: all.forMonth(selected), { detailTrendMonth = null; detailTrendRows = null }, editTransaction={editAnalysisTransaction=it}, backLabel="‹ 月次推移に戻る") }
     editAnalysisTransaction?.let { edit -> EntryDialog(categories,merchants,descriptions,sources,edit.paymentSourceId.ifBlank{defaultSourceId},edit,{}, {},recurringExpenses=recurringExpenses,linkRecurring=linkRecurring,onDismiss={editAnalysisTransaction=null},onDelete={deleteTransaction(it);editAnalysisTransaction=null}){amount,category,merchant,description,date,sourceId->saveTransaction(amount,category,merchant,description,date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),sourceId,edit.id);editAnalysisTransaction=null} }
 }
@@ -433,7 +441,7 @@ internal fun CardMemoApp(vm: MainViewModel = viewModel()) {
                     )
                 }
             }
-            SettingsPage.SOURCES -> PaymentSourceSettings(sources, defaultSourceId, vm::setDefaultPaymentSource, vm::addPaymentSource, vm::editPaymentSource, vm::deletePaymentSource)
+            SettingsPage.SOURCES -> PaymentSourceSettings(sources, defaultSourceId, vm::setDefaultPaymentSource, vm::addPaymentSource, vm::editPaymentSource, vm::deletePaymentSource, vm::reorderPaymentSources)
             SettingsPage.CATEGORIES -> StringSettings("支出カテゴリ", "新しいカテゴリ", categories, vm::addCategory, vm::deleteCategory,vm::reorderCategories,vm::renameCategory)
             SettingsPage.MERCHANTS -> StringSettings("よく使う取引先", "新しい取引先", merchants, vm::addMerchant, vm::deleteMerchant,vm::reorderMerchants,vm::renameMerchant)
             SettingsPage.DESCRIPTIONS -> StringSettings("よく使う内容", "新しい内容", descriptions, vm::addDescription, vm::deleteDescription,vm::reorderDescriptions,vm::renameDescription)
@@ -725,7 +733,7 @@ internal fun CardMemoApp(vm: MainViewModel = viewModel()) {
     if (confirmUnlock) AlertDialog(onDismissRequest = { confirmUnlock = false }, title = { Text("月次ロックを解除しますか？") }, text = { Text("解除すると、この月の家計データを再び変更できるようになります。") }, confirmButton = { Button(onClick = { setLocked(month, false); confirmUnlock = false }) { Text("解除する") } }, dismissButton = { TextButton(onClick = { confirmUnlock = false }) { Text("キャンセル") } })
 }
 
-@Composable private fun PaymentSourceSettings(sources: List<PaymentSource>, defaultSourceId:String?, setDefault:(String)->Unit, add: (String, PaymentSourceType) -> Unit, edit: (String, String, PaymentSourceType, String?) -> Unit, delete: (String) -> Unit) {
+@Composable private fun PaymentSourceSettings(sources: List<PaymentSource>, defaultSourceId:String?, setDefault:(String)->Unit, add: (String, PaymentSourceType) -> Unit, edit: (String, String, PaymentSourceType, String?) -> Unit, delete: (String) -> Unit, reorder: (List<String>) -> Unit) {
     var name by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(PaymentSourceType.CREDIT_CARD) }
     var expanded by remember { mutableStateOf(false) }
@@ -734,7 +742,8 @@ internal fun CardMemoApp(vm: MainViewModel = viewModel()) {
         OutlinedTextField(name, { name = it }, label = { Text("カード名・支払方法名") }, modifier = Modifier.fillMaxWidth())
         Box { OutlinedButton({ expanded = true }, Modifier.fillMaxWidth()) { Text("種類：${paymentSourceTypeLabel(type)}") }; DropdownMenu(expanded, { expanded = false }) { PaymentSourceType.entries.forEach { candidate -> DropdownMenuItem({ Text(paymentSourceTypeLabel(candidate)) }, { type = candidate; expanded = false }) } } }
         Button(enabled = name.trim().isNotEmpty(), onClick = { add(name, type); name = "" }, modifier = Modifier.fillMaxWidth()) { Text("追加") }
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { items(sources, key = { it.id }) { source -> var itemExpanded by remember(source.id) { mutableStateOf(false) }; Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) { Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(14.dp).background(paymentSourceColor(source.colorKey),RoundedCornerShape(50)));Spacer(Modifier.width(8.dp));Text(source.name, fontWeight = FontWeight.SemiBold,modifier=Modifier.weight(1f));if(source.id==defaultSourceId)Text("デフォルト",color=WinterBlue,fontSize=12.sp,fontWeight=FontWeight.Bold)}; Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { TextButton({ itemExpanded = true }) { Text("種類：${paymentSourceTypeLabel(source.type)}") }; DropdownMenu(itemExpanded, { itemExpanded = false }) { PaymentSourceType.entries.forEach { candidate -> DropdownMenuItem({ Text(paymentSourceTypeLabel(candidate)) }, { edit(source.id, source.name, candidate, null); itemExpanded = false }) } } };if(source.id!=defaultSourceId)TextButton(onClick={setDefault(source.id)}){Text("デフォルトに設定")}; TextButton(onClick = { delete(source.id) }) { Text("削除") } };Text("表示色",fontSize=12.sp,color=Color.Gray);Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){PaymentSourceColors.forEach{(key,color)->Box(Modifier.size(30.dp).background(color,RoundedCornerShape(50)).then(if(source.colorKey==key)Modifier.border(3.dp,Color.White,RoundedCornerShape(50)).border(1.dp,DeepNavy,RoundedCornerShape(50)) else Modifier).clickable{edit(source.id,source.name,source.type,key)})}} } } } }
+        Text("長押しして上下に動かすと並べ替えられます", color = Color.Gray, fontSize = 12.sp)
+        ReorderableStringList(sources.map { it.id }, Modifier.weight(1f), reorder, 132.dp) { id -> val source = sources.firstOrNull { it.id == id } ?: return@ReorderableStringList; var itemExpanded by remember(source.id) { mutableStateOf(false) }; Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) { Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(14.dp).background(paymentSourceColor(source.colorKey),RoundedCornerShape(50)));Spacer(Modifier.width(8.dp));Text(source.name, fontWeight = FontWeight.SemiBold,modifier=Modifier.weight(1f));if(source.id==defaultSourceId)Text("デフォルト",color=WinterBlue,fontSize=12.sp,fontWeight=FontWeight.Bold)}; Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { TextButton({ itemExpanded = true }) { Text("種類：${paymentSourceTypeLabel(source.type)}") }; DropdownMenu(itemExpanded, { itemExpanded = false }) { PaymentSourceType.entries.forEach { candidate -> DropdownMenuItem({ Text(paymentSourceTypeLabel(candidate)) }, { edit(source.id, source.name, candidate, null); itemExpanded = false }) } } };if(source.id!=defaultSourceId)TextButton(onClick={setDefault(source.id)}){Text("デフォルトに設定")}; TextButton(onClick = { delete(source.id) }) { Text("削除") } };Text("表示色",fontSize=12.sp,color=Color.Gray);Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){PaymentSourceColors.forEach{(key,color)->Box(Modifier.size(30.dp).background(color,RoundedCornerShape(50)).then(if(source.colorKey==key)Modifier.border(3.dp,Color.White,RoundedCornerShape(50)).border(1.dp,DeepNavy,RoundedCornerShape(50)) else Modifier).clickable{edit(source.id,source.name,source.type,key)})}} } } }
     }
 }
 
@@ -768,12 +777,12 @@ private fun paymentSourceTypeLabel(type: PaymentSourceType) = when (type) { Paym
     editing?.let{old->AlertDialog(onDismissRequest={editing=null},title={Text("名称を編集")},text={Column{OutlinedTextField(editValue,{editValue=it;editError=null},label={Text(title)},singleLine=true);editError?.let{Text(it,color=Color(0xFFD62F55),fontSize=13.sp)}}},confirmButton={Button(enabled=editValue.trim().isNotEmpty()&&editValue.trim()!=old,onClick={val error=rename(old,editValue);if(error==null)editing=null else editError=error}){Text("変更")}},dismissButton={TextButton(onClick={editing=null}){Text("キャンセル")}})}
 }
 
-@Composable private fun ReorderableStringList(values: List<String>, modifier: Modifier = Modifier, saveOrder: (List<String>) -> Unit, content: @Composable (String) -> Unit) {
+@Composable private fun ReorderableStringList(values: List<String>, modifier: Modifier = Modifier, saveOrder: (List<String>) -> Unit, rowThreshold: androidx.compose.ui.unit.Dp = 54.dp, content: @Composable (String) -> Unit) {
     var localValues by remember { mutableStateOf(values) }
     val listState = rememberLazyListState()
     var draggingItem by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
-    val moveThreshold = with(androidx.compose.ui.platform.LocalDensity.current) { 54.dp.toPx() }
+    val moveThreshold = with(androidx.compose.ui.platform.LocalDensity.current) { rowThreshold.toPx() }
     val latestSaveOrder by rememberUpdatedState(saveOrder)
     val latestValues by rememberUpdatedState(values)
     LaunchedEffect(values) { localValues = values }
