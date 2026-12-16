@@ -218,6 +218,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun reorderPaymentSources(ids: List<String>) {
+        val current = _paymentSources.value
+        val byId = current.associateBy { it.id }
+        if (ids.size != current.size || ids.toSet() != byId.keys) return
+        val ordered = ids.map(byId::getValue)
+        if (ordered == current) return
+        settingsRepository.savePaymentSources(ordered)
+        _paymentSources.value = ordered
+    }
+
     fun ensureRecurringFor(month: YearMonth) {
         // Opening an old month must be read-only. Otherwise a recurring entry
         // intentionally removed from a restored/cleaned backup is recreated merely
@@ -260,4 +270,3 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 internal fun shouldGenerateRecurringFor(requestedMonth: YearMonth, currentMonth: YearMonth): Boolean =
     !requestedMonth.isBefore(currentMonth) && !requestedMonth.isAfter(MAX_TRANSACTION_MONTH)
-
