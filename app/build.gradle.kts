@@ -32,8 +32,8 @@ android {
         applicationId = "jp.knaka.cardmemo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 46
-        versionName = "46"
+        versionCode = 47
+        versionName = "47"
     }
 
     buildFeatures {
