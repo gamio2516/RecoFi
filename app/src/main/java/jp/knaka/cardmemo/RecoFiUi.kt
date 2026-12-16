@@ -326,9 +326,15 @@ internal fun CardMemoApp(vm: MainViewModel = viewModel()) {
     }
     val totals = remember(analysisRows) { analysisRows.groupBy { it.category }.mapValues { it.value.sumOf(Transaction::amount) }.toList().sortedByDescending { it.second } }
     val total = totals.sumOf { it.second }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(if (calendarMode) 8.dp else 16.dp)) {
         TabRow(selectedTabIndex = analysisMode, containerColor = Color.Transparent) { Tab(selected = analysisMode == 0, onClick = { analysisMode = 0 }, text = { Text("全体", maxLines = 1, fontSize = 12.sp) }); Tab(selected = analysisMode == 1, onClick = { analysisMode = 1 }, text = { Text("固定費", maxLines = 1, fontSize = 12.sp) }); Tab(selected = analysisMode == 2, onClick = { analysisMode = 2 }, text = { Text("カレンダー", maxLines = 1, fontSize = 10.sp) }); Tab(selected = analysisMode == 3, onClick = { analysisMode = 3 }, text = { Text("取引先", maxLines = 1, fontSize = 12.sp) }) }
         if (supportsAnnual) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { FilterChip(selected = !annual, onClick = { annual = false }, label = { Text("月間") }); Spacer(Modifier.width(8.dp)); FilterChip(selected = annual, onClick = { annual = true }, label = { Text("年間") }) }
+        if (calendarMode) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                FilterChip(selected = !excludeFixed, onClick = { excludeFixed = false }, label = { Text("すべての支出") })
+                FilterChip(selected = excludeFixed, onClick = { excludeFixed = true }, label = { Text("固定費を除く") })
+            }
+        }
         if (annual && supportsAnnual) YearHeader(month.year, { month = month.minusYears(1) }, { month = month.plusYears(1) }) else MonthHeader(month, { month = month.minusMonths(1) }, { month = month.plusMonths(1) })
         if (!merchantMode) {
             Text(
@@ -341,10 +347,6 @@ internal fun CardMemoApp(vm: MainViewModel = viewModel()) {
             )
         }
         if (calendarMode) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !excludeFixed, onClick = { excludeFixed = false }, label = { Text("すべての支出") })
-                FilterChip(selected = excludeFixed, onClick = { excludeFixed = true }, label = { Text("固定費を除く") })
-            }
             SpendingCalendar(month, calendarRows) { detailDate = it }
         } else if (merchantMode) {
             MerchantAnalysis(analysisRows, previousRows, annual) { detailMerchant = it }
@@ -409,9 +411,9 @@ internal fun CardMemoApp(vm: MainViewModel = viewModel()) {
     val cells = List<LocalDate?>(leading) { null } + (1..month.lengthOfMonth()).map(month::atDay)
     val padded = cells + List((7 - cells.size % 7) % 7) { null }
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth()) { listOf("日", "月", "火", "水", "木", "金", "土").forEachIndexed { index, label -> Text(label, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = if (index == 0) Color(0xFF315CA8) else if (index == 6) Color(0xFF087A63) else Color.Gray, fontSize = 11.sp, fontWeight = if (index == 0 || index == 6) FontWeight.Bold else FontWeight.Normal) } }
-            padded.chunked(7).forEach { week -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) { week.forEach { date -> val amount = date?.let { daily[it] } ?: 0; val intensity = if (amount > 0) (.18f + .72f * amount / maximum).coerceIn(.18f, .90f) else 0f; Box(Modifier.weight(1f).height(70.dp).background(if (amount > 0) WinterBlue.copy(alpha = intensity) else Color(0xFFF4F6FA), RoundedCornerShape(10.dp)).clickable(enabled = date != null && amount > 0) { date?.let(openDay) }.padding(6.dp)) { if (date != null) { Text(date.dayOfMonth.toString(), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (intensity > .42f) Color.White else DeepNavy); if (amount > 0) Text("¥${NumberFormat.getIntegerInstance().format(amount)}", modifier = Modifier.align(Alignment.BottomCenter), fontSize = 9.sp, maxLines = 1, color = if (intensity > .42f) Color.White else DeepNavy) } } } }
+            padded.chunked(7).forEach { week -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) { week.forEach { date -> val amount = date?.let { daily[it] } ?: 0; val intensity = if (amount > 0) (.18f + .72f * amount / maximum).coerceIn(.18f, .90f) else 0f; Box(Modifier.weight(1f).height(48.dp).background(if (amount > 0) WinterBlue.copy(alpha = intensity) else Color(0xFFF4F6FA), RoundedCornerShape(10.dp)).clickable(enabled = date != null && amount > 0) { date?.let(openDay) }.padding(horizontal = 2.dp, vertical = 4.dp)) { if (date != null) { Text(date.dayOfMonth.toString(), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (intensity > .42f) Color.White else DeepNavy); if (amount > 0) Text("¥${NumberFormat.getIntegerInstance().format(amount)}", modifier = Modifier.align(Alignment.BottomCenter), fontSize = 9.sp, maxLines = 1, color = if (intensity > .42f) Color.White else DeepNavy) } } } }
             }
             Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(12.dp).background(Color(0xFFE8ECF5), RoundedCornerShape(3.dp))); Text("  支出なし　", color = Color.Gray, fontSize = 11.sp); Box(Modifier.size(12.dp).background(WinterBlue.copy(.25f), RoundedCornerShape(3.dp))); Text("  少ない　", color = Color.Gray, fontSize = 11.sp); Box(Modifier.size(12.dp).background(WinterBlue.copy(.90f), RoundedCornerShape(3.dp))); Text("  多い", color = Color.Gray, fontSize = 11.sp) }
         }
