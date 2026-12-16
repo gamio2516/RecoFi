@@ -330,7 +330,16 @@ internal fun CardMemoApp(vm: MainViewModel = viewModel()) {
         TabRow(selectedTabIndex = analysisMode, containerColor = Color.Transparent) { Tab(selected = analysisMode == 0, onClick = { analysisMode = 0 }, text = { Text("全体", maxLines = 1, fontSize = 12.sp) }); Tab(selected = analysisMode == 1, onClick = { analysisMode = 1 }, text = { Text("固定費", maxLines = 1, fontSize = 12.sp) }); Tab(selected = analysisMode == 2, onClick = { analysisMode = 2 }, text = { Text("カレンダー", maxLines = 1, fontSize = 10.sp) }); Tab(selected = analysisMode == 3, onClick = { analysisMode = 3 }, text = { Text("取引先", maxLines = 1, fontSize = 12.sp) }) }
         if (supportsAnnual) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { FilterChip(selected = !annual, onClick = { annual = false }, label = { Text("月間") }); Spacer(Modifier.width(8.dp)); FilterChip(selected = annual, onClick = { annual = true }, label = { Text("年間") }) }
         if (annual && supportsAnnual) YearHeader(month.year, { month = month.minusYears(1) }, { month = month.plusYears(1) }) else MonthHeader(month, { month = month.minusMonths(1) }, { month = month.plusMonths(1) })
-        Text(when { fixedOnly -> if(annual) "${month.year}年の固定費分析" else "固定費の分析"; merchantMode -> if (annual) "${month.year}年の取引先分析" else "取引先を軸にした分析"; calendarMode -> "支出カレンダー"; annual -> "${month.year}年のカテゴリ別支出"; else -> "カテゴリ別支出" }, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = DeepNavy)
+        if (!merchantMode) {
+            Text(
+                when {
+                    fixedOnly -> "固定費分析"
+                    calendarMode -> "支出カレンダー"
+                    else -> "カテゴリ別分析"
+                },
+                fontSize = 22.sp, fontWeight = FontWeight.Bold, color = DeepNavy,
+            )
+        }
         if (calendarMode) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = !excludeFixed, onClick = { excludeFixed = false }, label = { Text("すべての支出") })
